@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Predict Attack - {{ app_name }}{% endblock %}
+{% block page_title %}Predict Attack{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Predict Attack</h1>
+        <div class="page-sub">Classify a single traffic record manually, or upload a CSV for batch prediction.</div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <div class="panel">
+            <div class="panel-title">Manual Entry <i class="bi bi-sliders text-muted"></i></div>
+            <form id="manual-form">
+                <div class="text-muted small mb-2">Numeric</div>
+                <div class="row g-2 mb-3">
+                    {% for col in numeric_columns %}
+                    <div class="col-6 col-md-4">
+                        <label class="form-label mb-1">{{ col }}</label>
+                        <input type="number" step="any" class="form-control form-control-sm" id="{{ col }}" name="{{ col }}" placeholder="0">
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <div class="text-muted small mb-2">Categorical</div>
+                <div class="row g-2 mb-3">
+                    {% for col in categorical_columns %}
+                    <div class="col-6 col-md-4">
+                        <label class="form-label mb-1">{{ col }}</label>
+                        <input type="text" class="form-control form-control-sm" id="{{ col }}" name="{{ col }}" placeholder="e.g. tcp">
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <div class="text-muted small mb-2">Flags</div>
+                <div class="d-flex gap-3 mb-3 flex-wrap">
+                    {% for col in binary_columns %}
+                    <div class="form-check">
+                        <input type="checkbox" class="form-check-input" id="{{ col }}" name="{{ col }}">
+                        <label class="form-check-label small" for="{{ col }}">{{ col }}</label>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <button type="submit" class="btn btn-accent">
+                    <i class="bi bi-radar me-1"></i> Predict
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="panel mb-3">
+            <div class="panel-title">Result <i class="bi bi-bullseye text-muted"></i></div>
+            <div id="manual-result">
+                <div class="empty-state"><i class="bi bi-radar"></i>Submit the form to classify traffic.</div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">Batch Prediction (CSV) <i class="bi bi-file-earmark-spreadsheet text-muted"></i></div>
+            <form id="batch-form" enctype="multipart/form-data" class="d-flex gap-2 mb-2">
+                <input type="file" name="file" accept=".csv" class="form-control form-control-sm" required>
+                <button type="submit" class="btn btn-outline-accent btn-sm text-nowrap"><i class="bi bi-upload"></i> Run</button>
+            </form>
+            <div id="batch-result" class="small"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.getElementById("manual-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    const payload = {};
+    formData.forEach((value, key) => { if (value !== "" && value !== null) payload[key] = value; });
+    document.querySelectorAll("#manual-form input[type=checkbox]").forEach((cb) => { payload[cb.name] = cb.checked ? 1 : 0; });
+
+    const resultEl = document.getElementById("manual-result");
+    resultEl.innerHTML = '<div class="text-muted small"><i class="bi bi-hourglass-split me-1"></i>Classifying…</div>';
+
+    const res = await fetch("/api/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+        resultEl.innerHTML = `<div class="flash-toast flash-error" style="position:static;">${data.error || (data.details || []).join(", ")}</div>`;
+        return;
+    }
+
+    const probRows = Object.entries(data.probabilities)
+        .sort((a, b) => b[1] - a[1])
+        .map(([label, p]) => `
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <span style="width:150px;" class="small">${badgeForPredict(label)}</span>
+                <div class="flex-grow-1" style="background:var(--surface-2); border-radius:4px; height:8px;">
+                    <div style="width:${(p * 100).toFixed(1)}%; background:${classColor(label)}; height:8px; border-radius:4px;"></div>
+                </div>
+                <span class="mono small" style="width:48px; text-align:right;">${(p * 100).toFixed(1)}%</span>
+            </div>
+        `).join("");
+
+    resultEl.innerHTML = `
+        <div class="d-flex align-items-center gap-2 mb-3">
+            <span class="badge-class" style="font-size:0.95rem; padding:0.5rem 0.9rem;">
+                <span class="dot" style="background:${classColor(data.predicted_class)}"></span>${data.predicted_class}
+            </span>
+            <span class="text-muted small">via ${data.model_used}</span>
+        </div>
+        ${probRows}
+    `;
+});
+
+function badgeForPredict(label) {
+    return `<span class="badge-class"><span class="dot" style="background:${classColor(label)}"></span>${label}</span>`;
+}
+
+document.getElementById("batch-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    const resultEl = document.getElementById("batch-result");
+    resultEl.innerHTML = '<div class="text-muted"><i class="bi bi-hourglass-split me-1"></i>Processing…</div>';
+
+    const res = await fetch("/api/predict/batch", { method: "POST", body: formData });
+    const data = await res.json();
+
+    resultEl.innerHTML = res.ok
+        ? `<div class="mb-2">Processed <strong>${data.rows_processed}</strong> rows.</div>` +
+          Object.entries(data.class_distribution).map(([label, count]) =>
+              `<div class="d-flex justify-content-between"><span>${badgeForPredict(label)}</span><span class="mono">${count}</span></div>`
+          ).join("")
+        : `<div class="flash-toast flash-error" style="position:static;">${data.error || (data.details || []).join(", ")}</div>`;
+});
+</script>
+{% endblock %}

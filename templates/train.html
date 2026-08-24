@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Train Model - {{ app_name }}{% endblock %}
+{% block page_title %}Train Model{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Train Model</h1>
+        <div class="page-sub">Runs preprocessing + trains and compares all registered architectures.</div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-4">
+        <div class="panel">
+            <div class="panel-title">Registered Architectures</div>
+            <ul class="list-unstyled mb-3">
+                {% for key, entry in model_registry.items() %}
+                <li class="d-flex align-items-center gap-2 mb-2">
+                    <i class="bi bi-diagram-3 text-muted"></i>
+                    <span>{{ entry.display_name }}</span>
+                    <code class="text-muted small ms-auto">{{ key }}</code>
+                </li>
+                {% endfor %}
+            </ul>
+
+            <div class="form-check mb-3">
+                <input type="checkbox" class="form-check-input" id="skip-deep">
+                <label class="form-check-label small" for="skip-deep">
+                    Skip deep hybrid models (Random Forest + XGBoost only — faster)
+                </label>
+            </div>
+
+            {% if current_user.is_admin() %}
+            <button id="start-training" class="btn btn-accent w-100">
+                <i class="bi bi-play-fill me-1"></i> Start Training
+            </button>
+            {% else %}
+            <div class="text-muted small"><i class="bi bi-lock me-1"></i>Only administrators can start a training run.</div>
+            {% endif %}
+
+            <div id="train-status" class="mt-3 small text-muted"></div>
+        </div>
+    </div>
+
+    <div class="col-lg-8">
+        <div class="panel">
+            <div class="panel-title">Latest Results <i class="bi bi-clipboard-data text-muted"></i></div>
+            <div id="train-results">
+                <div class="empty-state"><i class="bi bi-hourglass"></i>No results yet. Start a training run.</div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function statusBadge(state) {
+    const map = { idle: "pending", running: "pending", completed: "ok", failed: "error" };
+    return `<span class="badge-status ${map[state] || "pending"}">${state}</span>`;
+}
+
+async function pollStatus() {
+    const res = await fetch("/api/train/status");
+    const data = await res.json();
+    document.getElementById("train-status").innerHTML =
+        `${statusBadge(data.state)} ${data.current_step ? "— " + data.current_step : ""} ${data.error_message ? "<br><span class='text-danger'>" + data.error_message + "</span>" : ""}`;
+
+    if (data.state === "running") {
+        setTimeout(pollStatus, 2500);
+    } else if (data.state === "completed") {
+        loadResults();
+    }
+}
+
+function renderResultsTable(data) {
+    const rows = data.results.map((r) => `
+        <tr class="${r.is_best_model ? 'row-best' : ''}">
+            <td>${r.display_name}${r.is_best_model ? ' <i class="bi bi-trophy-fill text-warning"></i>' : ''}</td>
+            <td>${statusBadge(r.status === 'completed' ? 'completed' : (r.status === 'skipped' ? 'idle' : 'failed'))}</td>
+            <td class="mono">${r.accuracy !== undefined && r.accuracy !== null ? r.accuracy.toFixed(4) : '-'}</td>
+            <td class="mono">${r.f1_score !== undefined && r.f1_score !== null ? r.f1_score.toFixed(4) : '-'}</td>
+            <td class="mono">${r.roc_auc !== undefined && r.roc_auc !== null ? r.roc_auc.toFixed(4) : '-'}</td>
+            <td class="mono">${r.training_time_sec !== undefined && r.training_time_sec !== null ? r.training_time_sec.toFixed(2) + 's' : '-'}</td>
+            <td class="text-muted small">${r.error_message || ''}</td>
+        </tr>
+    `).join("");
+
+    document.getElementById("train-results").innerHTML = `
+        <div class="table-responsive">
+        <table class="table table-sm">
+            <thead><tr><th>Model</th><th>Status</th><th>Accuracy</th><th>F1</th><th>ROC-AUC</th><th>Train Time</th><th>Notes</th></tr></thead>
+            <tbody>${rows}</tbody>
+        </table>
+        </div>
+    `;
+}
+
+async function loadResults() {
+    const res = await fetch("/api/train/results");
+    if (res.ok) renderResultsTable(await res.json());
+}
+
+const startTrainingBtn = document.getElementById("start-training");
+if (startTrainingBtn) {
+    startTrainingBtn.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        const skipDeep = document.getElementById("skip-deep").checked;
+        const res = await fetch("/api/train/run", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ skip_deep: skipDeep }),
+        });
+        const data = await res.json();
+        if (res.status === 202) {
+            pollStatus();
+        } else {
+            document.getElementById("train-status").innerHTML = `<span class="text-danger">${data.error}</span>`;
+        }
+        btn.disabled = false;
+    });
+}
+
+loadResults();
+</script>
+{% endblock %}

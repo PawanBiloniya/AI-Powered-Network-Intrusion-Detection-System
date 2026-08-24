@@ -1,0 +1,2 @@
+duration,src_bytes,dst_bytes,src_packets,dst_packets,protocol,service,state_flag,error_rate
+0.02,40,0,300,1,tcp,http,S0,0.8

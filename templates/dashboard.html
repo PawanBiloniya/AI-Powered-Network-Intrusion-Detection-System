@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - {{ app_name }}{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Traffic Overview</h1>
+        <div class="page-sub">Live snapshot of predictions, uploads, and the currently deployed model.</div>
+    </div>
+</div>
+
+<div class="row g-3 mb-3" id="kpi-row">
+    <div class="col-6 col-lg-3"><div class="kpi-card skeleton" style="height:76px;"></div></div>
+    <div class="col-6 col-lg-3"><div class="kpi-card skeleton" style="height:76px;"></div></div>
+    <div class="col-6 col-lg-3"><div class="kpi-card skeleton" style="height:76px;"></div></div>
+    <div class="col-6 col-lg-3"><div class="kpi-card skeleton" style="height:76px;"></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-5">
+        <div class="panel h-100">
+            <div class="panel-title">Attack Class Distribution <i class="bi bi-pie-chart text-muted"></i></div>
+            <div class="chart-wrap"><canvas id="chart-distribution"></canvas></div>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="panel h-100">
+            <div class="panel-title">Best Model Confusion Matrix <i class="bi bi-grid-3x3-gap text-muted"></i></div>
+            <div id="cm-container" class="cm-grid"></div>
+            <div id="cm-empty" class="empty-state d-none">
+                <i class="bi bi-cpu"></i>
+                No trained model yet. Run training from the <a href="{{ url_for('train.index') }}">Train Model</a> page.
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-5">
+        <div class="panel h-100">
+            <div class="panel-title">Best Model Metrics <i class="bi bi-speedometer2 text-muted"></i></div>
+            <div class="chart-wrap"><canvas id="chart-metrics"></canvas></div>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="panel h-100">
+            <div class="panel-title">
+                Recent Predictions <i class="bi bi-clock-history text-muted"></i>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm">
+                    <thead><tr><th>Class</th><th>Confidence</th><th>Model</th><th>When</th></tr></thead>
+                    <tbody id="recent-predictions-body">
+                        <tr><td colspan="4" class="text-muted">Loading…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-6">
+        <div class="panel h-100">
+            <div class="panel-title">ROC Curve (macro-average, best model) <i class="bi bi-graph-up text-muted"></i></div>
+            <div class="chart-wrap"><canvas id="chart-roc"></canvas></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function badgeFor(label) {
+    return `<span class="badge-class"><span class="dot" style="background:${classColor(label)}"></span>${label}</span>`;
+}
+
+function timeAgo(isoString) {
+    if (!isoString) return "-";
+    const diffSec = Math.floor((Date.now() - new Date(isoString + "Z")) / 1000);
+    if (diffSec < 60) return `${diffSec}s ago`;
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    return `${Math.floor(diffSec / 86400)}d ago`;
+}
+
+fetch("/api/dashboard/summary")
+    .then((r) => r.json())
+    .then((data) => {
+        document.getElementById("kpi-row").innerHTML = `
+            <div class="col-6 col-lg-3"><div class="kpi-card">
+                <div class="kpi-icon"><i class="bi bi-radar"></i></div>
+                <div><div class="kpi-value">${data.total_predictions}</div><div class="kpi-label">Total Predictions</div></div>
+            </div></div>
+            <div class="col-6 col-lg-3"><div class="kpi-card">
+                <div class="kpi-icon kpi-success"><i class="bi bi-cloud-arrow-up"></i></div>
+                <div><div class="kpi-value">${data.total_uploads}</div><div class="kpi-label">Datasets Uploaded</div></div>
+            </div></div>
+            <div class="col-6 col-lg-3"><div class="kpi-card">
+                <div class="kpi-icon kpi-warning"><i class="bi bi-cpu"></i></div>
+                <div><div class="kpi-value">${data.total_training_runs}</div><div class="kpi-label">Training Runs</div></div>
+            </div></div>
+            <div class="col-6 col-lg-3"><div class="kpi-card">
+                <div class="kpi-icon kpi-danger"><i class="bi bi-trophy"></i></div>
+                <div><div class="kpi-value" style="font-size:1.05rem;">${data.best_model ? data.best_model.display_name : "None yet"}</div><div class="kpi-label">Best Model</div></div>
+            </div></div>
+        `;
+
+        const dist = data.attack_class_distribution;
+        if (Object.keys(dist).length > 0) {
+            buildPieChart("chart-distribution", dist);
+        } else {
+            document.getElementById("chart-distribution").parentElement.innerHTML =
+                '<div class="empty-state"><i class="bi bi-inbox"></i>No predictions logged yet.</div>';
+        }
+
+        if (data.best_model) {
+            const m = data.best_model.metrics;
+            const sortedLabels = [...data.attack_classes].sort();
+            if (m.confusion_matrix) {
+                renderConfusionMatrix("cm-container", m.confusion_matrix, sortedLabels);
+            }
+            buildBarChart(
+                "chart-metrics",
+                ["Accuracy", "Precision", "Recall", "F1", "ROC-AUC"],
+                [m.accuracy, m.precision, m.recall, m.f1_score, m.roc_auc || 0],
+                { colors: ["#22D3EE", "#38BDF8", "#A78BFA", "#34D399", "#FBBF24"], label: "Score" }
+            );
+            if (m.roc_curve) {
+                buildLineChart(
+                    "chart-roc",
+                    m.roc_curve.fpr.map((v) => v.toFixed(2)),
+                    [{ label: `${data.best_model.display_name} (macro-avg AUC=${(m.roc_auc || 0).toFixed(3)})`, data: m.roc_curve.tpr }]
+                );
+            }
+        } else {
+            document.getElementById("cm-container").classList.add("d-none");
+            document.getElementById("cm-empty").classList.remove("d-none");
+        }
+
+        const tbody = document.getElementById("recent-predictions-body");
+        tbody.innerHTML = data.recent_predictions.length
+            ? data.recent_predictions.map((p) => `
+                <tr>
+                    <td>${badgeFor(p.predicted_class)}</td>
+                    <td class="mono">${(p.confidence * 100).toFixed(1)}%</td>
+                    <td>${p.model_used}</td>
+                    <td class="text-muted">${timeAgo(p.created_at)}</td>
+                </tr>`).join("")
+            : `<tr><td colspan="4" class="text-muted">No predictions logged yet. Try the <a href="{{ url_for('predict.index') }}">Predict Attack</a> page.</td></tr>`;
+    })
+    .catch((err) => console.error("Failed to load dashboard summary:", err));
+</script>
+{% endblock %}

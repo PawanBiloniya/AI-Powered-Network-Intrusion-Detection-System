@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Reports - {{ app_name }}{% endblock %}
+{% block page_title %}Reports{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Reports</h1>
+        <div class="page-sub">Export prediction history and browse previously generated reports.</div>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-md-3">
+        <div class="panel text-center">
+            <i class="bi bi-filetype-csv" style="font-size:1.8rem; color:var(--success);"></i>
+            <div class="fw-semibold mt-2 mb-1">CSV Export</div>
+            <div class="text-muted small mb-3">Full prediction history</div>
+            <button class="btn btn-outline-accent btn-sm w-100 export-btn" data-endpoint="/api/reports/export/csv" data-filename="prediction_report.csv">Export CSV</button>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="panel text-center">
+            <i class="bi bi-filetype-pdf" style="font-size:1.8rem; color:var(--danger);"></i>
+            <div class="fw-semibold mt-2 mb-1">PDF Report</div>
+            <div class="text-muted small mb-3">Prediction history + chart</div>
+            <button class="btn btn-outline-accent btn-sm w-100 export-btn" data-endpoint="/api/reports/export/pdf" data-filename="prediction_report.pdf">Export PDF</button>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="panel text-center">
+            <i class="bi bi-filetype-xlsx" style="font-size:1.8rem; color:var(--success);"></i>
+            <div class="fw-semibold mt-2 mb-1">Excel Report</div>
+            <div class="text-muted small mb-3">Data + summary pivot + chart</div>
+            <button class="btn btn-outline-accent btn-sm w-100 export-btn" data-endpoint="/api/reports/export/excel" data-filename="prediction_report.xlsx">Export Excel</button>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="panel text-center">
+            <i class="bi bi-clock-history" style="font-size:1.8rem; color:var(--accent);"></i>
+            <div class="fw-semibold mt-2 mb-1">Prediction History</div>
+            <div class="text-muted small mb-3">Browse &amp; filter every prediction</div>
+            <a href="{{ url_for('history.index') }}" class="btn btn-outline-accent btn-sm w-100">Open History</a>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-md-6">
+        <div class="panel text-center">
+            <i class="bi bi-clipboard-data" style="font-size:1.8rem; color:var(--accent-2);"></i>
+            <div class="fw-semibold mt-2 mb-1">Training Report</div>
+            <div class="text-muted small mb-3">Architecture comparison, accuracy metrics &amp; confusion matrix for the best model</div>
+            <button class="btn btn-outline-accent btn-sm w-100 export-btn" data-endpoint="/api/reports/export/training" data-filename="training_report.pdf">Generate Training Report</button>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="panel text-center">
+            <i class="bi bi-speedometer2" style="font-size:1.8rem; color:var(--warning);"></i>
+            <div class="fw-semibold mt-2 mb-1">Performance Report</div>
+            <div class="text-muted small mb-3">Training time &amp; prediction latency across every architecture</div>
+            <button class="btn btn-outline-accent btn-sm w-100 export-btn" data-endpoint="/api/reports/export/performance" data-filename="performance_report.pdf">Generate Performance Report</button>
+        </div>
+    </div>
+</div>
+
+<div class="table-panel">
+    <table class="table">
+        <thead><tr><th>Filename</th><th>Type</th><th>Category</th><th>Generated</th><th></th></tr></thead>
+        <tbody>
+            {% for r in reports %}
+            <tr>
+                <td class="mono">{{ r.filename }}</td>
+                <td><span class="badge-status ok">{{ r.report_type }}</span></td>
+                <td>{{ r.report_category }}</td>
+                <td class="text-muted small">{{ r.generated_at }}</td>
+                <td><a class="btn btn-sm btn-outline-accent" href="{{ url_for('report.download_report', report_id=r.id) }}"><i class="bi bi-download"></i></a></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5"><div class="empty-state"><i class="bi bi-folder2-open"></i>No reports generated yet.</div></td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.querySelectorAll(".export-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+        const originalText = btn.textContent;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Generating…';
+
+        try {
+            const res = await fetch(btn.dataset.endpoint, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({}),
+            });
+
+            if (res.ok) {
+                const blob = await res.blob();
+                const disposition = res.headers.get("Content-Disposition") || "";
+                const match = disposition.match(/filename="?([^"]+)"?/);
+                const filename = match ? match[1] : btn.dataset.filename;
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = filename;
+                a.click();
+                setTimeout(() => location.reload(), 700);
+            } else {
+                const data = await res.json();
+                alert(data.error || "Export failed.");
+                btn.disabled = false;
+                btn.textContent = originalText;
+            }
+        } catch (err) {
+            alert("Export failed: " + err.message);
+            btn.disabled = false;
+            btn.textContent = originalText;
+        }
+    });
+});
+</script>
+{% endblock %}

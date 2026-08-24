@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Prediction History - {{ app_name }}{% endblock %}
+{% block page_title %}Prediction History{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Prediction History</h1>
+        <div class="page-sub">Every classification logged by the Predict Attack module.</div>
+    </div>
+    <div class="d-flex gap-2">
+        <select id="filter-class" class="form-select form-select-sm">
+            <option value="">All classes</option>
+            {% for cls in attack_classes %}
+            <option value="{{ cls }}">{{ cls }}</option>
+            {% endfor %}
+        </select>
+        <select id="filter-source" class="form-select form-select-sm">
+            <option value="">All sources</option>
+            <option value="manual">Manual</option>
+            <option value="batch_file">Batch File</option>
+        </select>
+    </div>
+</div>
+
+<div class="table-panel mb-3">
+    <table class="table">
+        <thead><tr><th>ID</th><th>Predicted Class</th><th>Confidence</th><th>Model</th><th>Source</th><th>Created At</th></tr></thead>
+        <tbody id="history-body"><tr><td colspan="6" class="text-muted">Loading…</td></tr></tbody>
+    </table>
+</div>
+
+<nav class="d-flex justify-content-between align-items-center">
+    <span class="text-muted small" id="page-info"></span>
+    <div class="d-flex gap-2">
+        <button class="btn btn-sm btn-outline-accent" id="prev-page"><i class="bi bi-chevron-left"></i></button>
+        <button class="btn btn-sm btn-outline-accent" id="next-page"><i class="bi bi-chevron-right"></i></button>
+    </div>
+</nav>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let currentPage = 1;
+
+function badgeFor(label) {
+    return `<span class="badge-class"><span class="dot" style="background:${classColor(label)}"></span>${label}</span>`;
+}
+
+async function loadHistory() {
+    const cls = document.getElementById("filter-class").value;
+    const source = document.getElementById("filter-source").value;
+    const params = new URLSearchParams({ page: currentPage, per_page: 25 });
+    if (cls) params.set("predicted_class", cls);
+    if (source) params.set("input_source", source);
+
+    const res = await fetch(`/api/predictions?${params.toString()}`);
+    const data = await res.json();
+    const body = document.getElementById("history-body");
+
+    body.innerHTML = data.items.length
+        ? data.items.map((p) => `
+            <tr>
+                <td class="mono">${p.id}</td>
+                <td>${badgeFor(p.predicted_class)}</td>
+                <td class="mono">${(p.confidence * 100).toFixed(1)}%</td>
+                <td>${p.model_used}</td>
+                <td><span class="badge-status pending">${p.input_source}</span></td>
+                <td class="text-muted small">${p.created_at}</td>
+            </tr>`).join("")
+        : `<tr><td colspan="6"><div class="empty-state"><i class="bi bi-inbox"></i>No predictions match this filter.</div></td></tr>`;
+
+    document.getElementById("page-info").textContent =
+        `Page ${data.page} of ${Math.max(data.total_pages, 1)} — ${data.total_items} total`;
+    document.getElementById("prev-page").disabled = data.page <= 1;
+    document.getElementById("next-page").disabled = data.page >= data.total_pages;
+}
+
+document.getElementById("filter-class").addEventListener("change", () => { currentPage = 1; loadHistory(); });
+document.getElementById("filter-source").addEventListener("change", () => { currentPage = 1; loadHistory(); });
+document.getElementById("prev-page").addEventListener("click", () => { if (currentPage > 1) { currentPage--; loadHistory(); } });
+document.getElementById("next-page").addEventListener("click", () => { currentPage++; loadHistory(); });
+
+loadHistory();
+</script>
+{% endblock %}

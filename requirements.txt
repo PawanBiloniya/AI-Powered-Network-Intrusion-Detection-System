@@ -1,0 +1,51 @@
+# ==========================================================
+# AI-Powered Network Intrusion Detection System
+# Python dependency list
+# Tested on Python 3.12+
+# ==========================================================
+
+# ---------- Core Web Framework ----------
+Flask==3.0.3
+Flask-SQLAlchemy==3.1.1
+Flask-Login==0.6.3
+Flask-WTF==1.2.1
+Werkzeug==3.0.3
+
+# ---------- Security ----------
+bcrypt==4.1.3
+python-dotenv==1.0.1
+
+# ---------- Data Processing ----------
+pandas==2.2.2
+numpy==1.26.4
+
+# ---------- Machine Learning ----------
+scikit-learn==1.5.0
+xgboost==2.0.3
+joblib==1.4.2
+
+# ---------- Deep Learning ----------
+tensorflow==2.16.1
+keras==3.3.3
+
+# ---------- Visualization ----------
+matplotlib==3.9.0
+plotly==5.22.0
+seaborn==0.13.2
+
+# ---------- Reports / Export ----------
+reportlab==4.2.0
+openpyxl==3.1.2
+XlsxWriter==3.2.0
+fpdf2==2.7.9
+
+# ---------- Utilities ----------
+python-dateutil==2.9.0.post0
+Pillow==10.3.0
+
+# ---------- Testing ----------
+pytest==8.2.2
+pytest-flask==1.3.0
+
+# ---------- WSGI Production Server (Phase 7 deployment) ----------
+gunicorn==22.0.0

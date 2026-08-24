@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Sign In - {{ app_name }}{% endblock %}
+{% block guest_content %}
+<div class="auth-shell">
+    <div class="auth-card">
+        <div class="auth-brand">
+            <div class="brand-mark"><i class="bi bi-shield-lock-fill"></i></div>
+            <div class="brand-text">
+                <h1>Sentinel IDS</h1>
+                <p>AI-Powered Network Intrusion Detection</p>
+            </div>
+        </div>
+
+
+
+        <form method="POST" action="{{ url_for('auth.login') }}">
+            <div class="mb-3">
+                <label for="username" class="form-label">Username</label>
+                <input type="text" class="form-control" id="username" name="username" required autofocus placeholder="admin">
+            </div>
+            <div class="mb-3">
+                <label for="password" class="form-label">Password</label>
+                <input type="password" class="form-control" id="password" name="password" required placeholder="••••••••">
+            </div>
+            <div class="form-check mb-3">
+                <input type="checkbox" class="form-check-input" id="remember" name="remember">
+                <label class="form-check-label small text-muted" for="remember">Remember me</label>
+            </div>
+            <button type="submit" class="btn btn-accent w-100">
+                <i class="bi bi-box-arrow-in-right me-1"></i> Sign In
+            </button>
+        </form>
+
+        <div class="credentials-hint">
+            <i class="bi bi-info-circle me-1"></i>
+            Default admin credentials are set in <code>.env</code> during setup
+            (<code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code>).
+        </div>
+    </div>
+</div>
+{% endblock %}

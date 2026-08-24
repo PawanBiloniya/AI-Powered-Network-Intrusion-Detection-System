@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Model Comparison - {{ app_name }}{% endblock %}
+{% block page_title %}Model Comparison{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Model Comparison</h1>
+        <div class="page-sub">Accuracy, Precision, Recall, F1, ROC-AUC and timing across every trained architecture.</div>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-7">
+        <div class="panel h-100">
+            <div class="panel-title">Accuracy vs F1 vs ROC-AUC <i class="bi bi-bar-chart text-muted"></i></div>
+            <div class="chart-wrap chart-tall"><canvas id="chart-compare"></canvas></div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="panel h-100">
+            <div class="panel-title">Training Time (s) <i class="bi bi-stopwatch text-muted"></i></div>
+            <div class="chart-wrap chart-tall"><canvas id="chart-time"></canvas></div>
+        </div>
+    </div>
+</div>
+
+<div class="table-panel">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Model</th><th>Status</th><th>Accuracy</th><th>Precision</th>
+                <th>Recall</th><th>F1</th><th>ROC-AUC</th><th>Train (s)</th><th>Predict (ms)</th>
+            </tr>
+        </thead>
+        <tbody id="compare-body"><tr><td colspan="9" class="text-muted">Loading…</td></tr></tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+fetch("/api/compare")
+    .then((r) => r.json())
+    .then((data) => {
+        if (data.error) {
+            document.getElementById("compare-body").innerHTML =
+                `<tr><td colspan="9"><div class="empty-state"><i class="bi bi-cpu"></i>${data.error} — visit <a href="{{ url_for('train.index') }}">Train Model</a>.</div></td></tr>`;
+            return;
+        }
+
+        const completed = data.results.filter((r) => r.status === "completed");
+
+        document.getElementById("compare-body").innerHTML = data.results.map((r) => `
+            <tr class="${r.is_best_model ? 'row-best' : ''}">
+                <td>${r.display_name}${r.is_best_model ? ' <i class="bi bi-trophy-fill text-warning"></i>' : ''}</td>
+                <td><span class="badge-status ${r.status === 'completed' ? 'ok' : (r.status === 'skipped' ? 'pending' : 'error')}">${r.status}</span></td>
+                <td class="mono">${r.accuracy ? r.accuracy.toFixed(4) : "-"}</td>
+                <td class="mono">${r.precision ? r.precision.toFixed(4) : "-"}</td>
+                <td class="mono">${r.recall ? r.recall.toFixed(4) : "-"}</td>
+                <td class="mono">${r.f1_score ? r.f1_score.toFixed(4) : "-"}</td>
+                <td class="mono">${r.roc_auc ? r.roc_auc.toFixed(4) : "-"}</td>
+                <td class="mono">${r.training_time_sec ? r.training_time_sec.toFixed(2) : "-"}</td>
+                <td class="mono">${r.prediction_time_ms ? r.prediction_time_ms.toFixed(3) : "-"}</td>
+            </tr>
+        `).join("");
+
+        if (completed.length) {
+            buildGroupedBarChart(
+                "chart-compare",
+                completed.map((r) => r.display_name),
+                [
+                    { label: "Accuracy", data: completed.map((r) => r.accuracy) },
+                    { label: "F1", data: completed.map((r) => r.f1_score) },
+                    { label: "ROC-AUC", data: completed.map((r) => r.roc_auc || 0) },
+                ]
+            );
+            buildBarChart(
+                "chart-time",
+                completed.map((r) => r.display_name),
+                completed.map((r) => r.training_time_sec),
+                { colors: completed.map(() => "#A78BFA"), label: "Seconds" }
+            );
+        }
+    });
+</script>
+{% endblock %}

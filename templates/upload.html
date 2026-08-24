@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}Upload Dataset - {{ app_name }}{% endblock %}
+{% block page_title %}Upload Dataset{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Upload Dataset</h1>
+        <div class="page-sub">Add a supported CIC IoT dataset file for the next training run.</div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-5">
+        <div class="panel">
+            <div class="panel-title">New Upload</div>
+            <form id="upload-form" enctype="multipart/form-data">
+                <div class="mb-3">
+                    <label class="form-label">Dataset type</label>
+                    <select class="form-select" id="dataset_type" name="dataset_type">
+                        {% for ds in supported_datasets %}
+                        <option value="{{ ds }}">{{ ds }}</option>
+                        {% endfor %}
+                        <option value="custom">Custom</option>
+                    </select>
+                </div>
+
+                <div class="dropzone mb-3" id="dropzone">
+                    <i class="bi bi-cloud-arrow-up d-block mb-2"></i>
+                    <div id="dropzone-text">Drag &amp; drop a CSV file here, or click to browse</div>
+                    <input type="file" id="file" name="file" accept=".csv,.txt,.xlsx" class="d-none" required>
+                </div>
+
+                <button type="submit" class="btn btn-accent w-100">
+                    <i class="bi bi-upload me-1"></i> Upload Dataset
+                </button>
+            </form>
+            <div id="upload-result" class="mt-3"></div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="table-panel">
+            <table class="table">
+                <thead><tr><th>Filename</th><th>Type</th><th>Rows</th><th>Status</th><th>Uploaded</th><th></th></tr></thead>
+                <tbody id="uploads-body">
+                    {% for f in recent_uploads %}
+                    <tr data-id="{{ f.id }}">
+                        <td class="mono">{{ f.filename }}</td>
+                        <td>{{ f.dataset_type }}</td>
+                        <td class="mono">{{ f.row_count or "-" }}</td>
+                        <td>
+                            <span class="badge-status {{ 'ok' if f.status == 'validated' else ('error' if f.status == 'invalid' else 'pending') }}">
+                                {{ f.status }}
+                            </span>
+                        </td>
+                        <td class="text-muted small">{{ f.uploaded_at }}</td>
+                        <td><button class="btn btn-sm btn-outline-danger delete-upload-btn" data-id="{{ f.id }}"><i class="bi bi-trash"></i></button></td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6"><div class="empty-state"><i class="bi bi-inbox"></i>No files uploaded yet.</div></td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const dropzone = document.getElementById("dropzone");
+const fileInput = document.getElementById("file");
+
+dropzone.addEventListener("click", () => fileInput.click());
+["dragenter", "dragover"].forEach((evt) =>
+    dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.add("dragover"); })
+);
+["dragleave", "drop"].forEach((evt) =>
+    dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.remove("dragover"); })
+);
+dropzone.addEventListener("drop", (e) => {
+    if (e.dataTransfer.files.length) {
+        fileInput.files = e.dataTransfer.files;
+        document.getElementById("dropzone-text").textContent = e.dataTransfer.files[0].name;
+    }
+});
+fileInput.addEventListener("change", () => {
+    if (fileInput.files.length) {
+        document.getElementById("dropzone-text").textContent = fileInput.files[0].name;
+    }
+});
+
+document.getElementById("upload-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    const resultEl = document.getElementById("upload-result");
+    resultEl.innerHTML = '<div class="text-muted small"><i class="bi bi-hourglass-split me-1"></i>Uploading…</div>';
+
+    const res = await fetch("/api/uploads", { method: "POST", body: formData });
+    const data = await res.json();
+    resultEl.innerHTML = res.ok
+        ? `<div class="flash-toast flash-success" style="position:static;">Uploaded <strong>${data.filename}</strong> — ${data.row_count ?? "?"} rows, status: ${data.status}</div>`
+        : `<div class="flash-toast flash-error" style="position:static;">${data.error}</div>`;
+    if (res.ok) setTimeout(() => location.reload(), 1200);
+});
+
+document.querySelectorAll(".delete-upload-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+        if (!confirm("Delete this uploaded file?")) return;
+        const id = btn.dataset.id;
+        const res = await fetch(`/api/uploads/${id}`, { method: "DELETE" });
+        if (res.ok) document.querySelector(`tr[data-id="${id}"]`).remove();
+    });
+});
+</script>
+{% endblock %}
